@@ -22,11 +22,11 @@ jobs:
           cache: true
 
       - name: Create android platform files
-        run: flutter create --platforms=android --project-name screener_tamil --org com.example .
+        run: flutter create --platforms=android .
 
       - name: Add INTERNET permission
         run: |
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><application#' android/app/src/main/AndroidManifest.xml
 
       - run: flutter pub get
 
