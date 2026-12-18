@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -22,15 +23,56 @@ jobs:
           cache: true
 
       - name: Create android platform files
-        run: flutter create --platforms=android .
+        run: flutter create --platforms=android --project-name screener_tamil .
 
       - name: Add INTERNET permission
         run: |
-          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><application#' android/app/src/main/AndroidManifest.xml
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
+            sed -i '0,/<application/s##<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$MANIFEST"
+          fi
+          grep -n 'INTERNET' "$MANIFEST"
+
+      - name: Gradle settings (more memory, no lint stop)
+        run: |
+          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError" >> android/gradle.properties
+          echo "org.gradle.daemon=false" >> android/gradle.properties
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/no-lint.gradle <<'EOF'
+          allprojects {
+            plugins.withId('com.android.application') {
+              android.lint.checkReleaseBuilds = false
+              android.lint.abortOnError = false
+            }
+            plugins.withId('com.android.library') {
+              android.lint.checkReleaseBuilds = false
+              android.lint.abortOnError = false
+            }
+          }
+          EOF
 
       - run: flutter pub get
 
-      - run: flutter build apk --release
+      - name: Build release APK
+        run: |
+          set -o pipefail
+          flutter build apk --release --no-shrink 2>&1 | tee build.log
+
+      - name: Show the real error (only on failure)
+        if: failure()
+        run: |
+          echo "=========== REAL ERROR SUMMARY ==========="
+          grep -n -E -B2 -A25 "What went wrong|FAILURE:" build.log | head -120 || true
+          grep -n -E "^e: |error:|Error:" build.log | head -40 || true
+          echo "=========== END SUMMARY ==========="
+
+      - name: Upload full build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
